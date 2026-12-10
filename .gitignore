@@ -1,0 +1,13 @@
+node_modules/
+# Runtime state and logs (contain your wallet address and history)
+otomatik-durum.json
+otomatik.log
+otomatik.pid
+otomatik.dur
+oturum-*.log
+# Never commit wallets
+*.keystore
+cuzdan-sifreli.json
+son-talep.json
+identity.json
+.env

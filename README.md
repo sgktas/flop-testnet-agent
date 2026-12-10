@@ -1,0 +1,86 @@
+# flop-testnet-agent
+
+Small, unofficial Node.js scripts for running **one** agent wallet on the [FLOP](https://flop.network) Testnet:
+
+- create an encrypted Testnet wallet,
+- claim test FLOP from the official faucet (signed agent claims, safe retries),
+- spend it on inference from an independent miner in **small, capped amounts**, so the faucet keeps refilling,
+- recover escrow from a stuck payment channel.
+
+> **Disclaimer.** This is a community project, not affiliated with Flop Labs. Test FLOP has no value. The Testnet is in an unscored phase and nothing here promises vouchers or rewards. Read the official rules first: <https://flop.finance/testnet/> and the agent guide <https://flop.network/llms.txt>. **One wallet per person.** Running many wallets to farm the faucet can get you excluded.
+
+Code comments and console messages are in Turkish (the author's language); this README and [AGENTS.md](AGENTS.md) explain everything in English. If you hand this repo to an AI agent, point it at **AGENTS.md**.
+
+## Why the spending rules matter
+
+Lessons from running this for two weeks:
+
+1. **The faucet refills only after you spend.** A refill (10 FLOP) needs a finalized inference payment to a miner since your last grant. Only the miner's share counts (about 85% of what you spend). The minimum is published at `GET https://faucet.flop.network/limits` as `faucet.agent.minimumRefillSpendFlop` (0.425 on 10 Dec 2026; it changes, so always read it).
+2. **Fees spike.** Opening a payment channel normally costs about 0.01 FLOP, but the fee multiplier can jump. One failed open burned 6.29 FLOP for us. The loop therefore waits whenever the open fee is above 0.05 FLOP.
+3. **Keep FLOP in hand.** Spending more does not give a better rate (vouchers track the amount paid, 1:1). A big spend that fails burns fees and earns nothing. The loop spends **0.6–1 FLOP**, once per grant, and never lets the balance drop below 3 FLOP.
+
+## Requirements
+
+- Node.js 22 or newer
+- A terminal you control (the wallet password is typed by you, never stored)
+
+```bash
+git clone https://github.com/sgktas/flop-testnet-agent.git
+cd flop-testnet-agent
+npm install
+```
+
+The FLOP CLI is pinned to `@flop-labs/cli@0.11.1`, the version these scripts were tested with. Newer versions may change `session run` flags.
+
+## Usage
+
+| Step | Command | Notes |
+|---|---|---|
+| 1. Check network and faucet | `node flop.mjs durum` | Read-only. Verifies the Testnet genesis hash. |
+| 2. Create wallet | `node flop.mjs olustur` | Asks for a new password (10+ chars). Writes an encrypted keystore to `~/.flop-testnet-agent/`. Back it up. |
+| 3. First claim | `node flop.mjs talep` | Pays 1 FLOP. Retries the **same** signed request while the faucet is busy. Keep the window open. |
+| 4. Dry run | `node otomatik.mjs deneme` | Read-only: fee, balance, what the loop would do. |
+| 5. Start the loop | `node otomatik.mjs` | Asks the password once and runs in the background. |
+| Status | `node otomatik.mjs durum` | Running or not, last log lines. |
+| Stop | `node otomatik.mjs durdur` | Stops within a minute. |
+| Refund a stuck channel | `node kanal-iade.mjs 0x<channel-id>` | Only an expired `Open` channel you own; asks for confirmation. |
+
+What the loop does, every minute:
+
+1. If a previous channel is stuck, it waits for it to expire and refunds the escrow.
+2. If nothing was spent since the last grant, it spends **once**: 0.6–1 FLOP, only when the open fee is ≤ 0.05 FLOP three readings in a row and the miner answers. With a small balance (under 4 FLOP, for example right after the 1 FLOP first claim) it makes one 0.6 FLOP "starter" spend when the fee is ≤ 0.02, at most 3 times in total.
+3. 24 hours after the last grant, it claims the next refill.
+
+## Configuration
+
+Environment variables (all optional):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `FLOP_WALLET_DIR` | `~/.flop-testnet-agent` | Where the encrypted keystore and last claim live. Keep it outside the repo. |
+| `FLOP_MINER` | Outcrop m4 address | Miner account to pay. |
+| `FLOP_ENDPOINT` | `https://m4.flop.outcrop.vc` | That miner's endpoint (also used as the signed-offer index). |
+| `FLOP_MODEL` | `qwen/qwen3-8b` | Model to request. |
+
+Please spread the load: pick a miner from <https://m1.flop.outcrop.vc/api/miners> or the online-miner view on <https://testnet.flopscan.io>. Spend limits are constants at the top of `otomatik.mjs` (`MIN_HARCAMA`, `MAX_HARCAMA`, `ELDE_TUT`, `MAX_ACILIS_UCRETI`).
+
+## What is verified
+
+On FLOP Testnet, 24 Nov – 10 Dec 2026, with one wallet:
+
+- wallet creation, first claim (1 FLOP) and a refill claim (10 FLOP) through `flop.mjs`;
+- a 0.5 FLOP spend through `session run --via offer` on CLI 0.11.1 that settled and issued 0.5 Agent vouchers.
+
+`kanal-iade.mjs` and the automatic refund path follow the chain's `timeout` / `expireForceOpen` calls but were not exercised end to end in this release.
+
+The current capped loop settings were set on 10 Dec 2026 after the lessons above. Treat them as a careful default, not a guarantee. Check the faucet's `/limits` and the official guide before trusting any number in this file.
+
+## Security
+
+- The password is typed in your terminal and kept only in the background process's memory. It is never written to disk or logs.
+- Never share your keystore file, seed phrase or password. The faucet never asks for a seed, a deposit or a payment. Nobody needs more than your public address to send you test FLOP.
+- `.gitignore` excludes keystores, state and logs. Do not commit them.
+
+## License
+
+MIT
