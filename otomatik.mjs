@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 // ve https://testnet.flopscan.io (çevrimiçi madenciler).
 let MINER = process.env.FLOP_MINER || '5CXs5ahxjhRuYHFi2XLgG7oic9woYFMVNPTzEdcr2nbSYtmD';
 let ENDPOINT = process.env.FLOP_ENDPOINT || 'https://m26.flop.outcrop.vc';
+let INDEXER = process.env.FLOP_INDEXER_URL || null; // imzalı teklif dizini; boşsa madenci adresi kullanılır
 let MODEL = process.env.FLOP_MODEL || 'qwen/qwen3-14b';
 const MAX_ACILIS_UCRETI = 0.05; // FLOP; kanal açma ücreti bunun üstündeyse beklenir (normali ≈0.01)
 const UCRET_KATI = 2.5;        // açılış + kapanış + dalgalanma payı (ücretin katı)
@@ -226,7 +227,8 @@ async function madenciSec() {
   if (process.env.FLOP_MINER) return true; // elle seçilmişse dokunma
   try {
     const r = await fetch(MADENCI_LISTESI, { signal: AbortSignal.timeout(15000) });
-    const liste = (await r.json()).miners ?? [];
+    const govde = await r.json();
+    const liste = govde.miners ?? [];
     const uygun = liste
       .filter((m) => m.ready && m.offerAvailable && !m.gasPaused && m.status === 'ready'
         && Number(m.offerMinEscrowFlop) <= MAX_HARCAMA && (m.free_slots ?? 0) >= 2
@@ -241,6 +243,8 @@ async function madenciSec() {
     const m = uygun[0];
     if (m.miner !== MINER) log(`Madenci seçildi: ${m.id} (${m.model}, boş yer ${Number(m.free_slots)}, en az emanet ${Number(m.offerMinEscrowFlop)}).`);
     MINER = m.miner; ENDPOINT = m.endpoint; MODEL = m.model;
+    // Teklifler filonun ortak dizininde durur (madencinin kendi adresinde değil).
+    if (!process.env.FLOP_INDEXER_URL && /^https:\/\/m\d{1,3}\.flop\.outcrop\.vc$/.test(String(govde.indexerUrl))) INDEXER = govde.indexerUrl;
     return true;
   } catch (e) {
     log('Madenci listesi okunamadı: ' + e.message, true);
@@ -259,7 +263,7 @@ function harca(tutar, sifre) {
   return new Promise((coz) => {
     const soru = SORULAR[Math.floor(Math.random() * SORULAR.length)];
     const p = spawn(process.execPath, [CLI, '--network', 'testnet', '--keystore', WALLET, '--password-env', 'FLOP_PW',
-      'session', 'run', '--via', 'offer', '--indexer', ENDPOINT, '--miner', MINER, '--endpoint', ENDPOINT, '--model', MODEL,
+      'session', 'run', '--via', 'offer', '--indexer', INDEXER || ENDPOINT, '--miner', MINER, '--endpoint', ENDPOINT, '--model', MODEL,
       '--max-duration', '1200', '--max-flop', tutar.toFixed(1), '--max-tokens', '256', '--prompt', soru, '--json'],
     { env: { ...process.env, FLOP_PW: sifre, FLOP_RPC_TIMEOUT_MS: '60000' }, windowsHide: true });
     let cikti = '';
