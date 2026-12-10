@@ -62,7 +62,7 @@ Environment variables (all optional):
 | `FLOP_ENDPOINT` | `https://m26.flop.outcrop.vc` | That miner's endpoint (also used as the signed-offer index). |
 | `FLOP_MODEL` | `qwen/qwen3-14b` | Model to request. |
 
-Please spread the load: pick a miner from <https://m1.flop.outcrop.vc/api/miners> or the online-miner view on <https://testnet.flopscan.io>. Spend limits are constants at the top of `otomatik.mjs` (`MIN_HARCAMA`, `MAX_HARCAMA`, `ELDE_TUT`, `MAX_ACILIS_UCRETI`).
+Before each spend the loop reads the live Outcrop miner list (`FLOP_MINER_LIST`, default `https://m1.flop.outcrop.vc/api/miners`) and picks a ready miner whose offer fits the 1 FLOP cap and that has free slots, because capacity changes minute by minute (a full miner rejects the channel with `MinerCapacityFullyReserved` and the open fee is lost). Setting `FLOP_MINER` turns this off. Please spread the load: pick a miner from <https://m1.flop.outcrop.vc/api/miners> or the online-miner view on <https://testnet.flopscan.io>. Spend limits are constants at the top of `otomatik.mjs` (`MIN_HARCAMA`, `MAX_HARCAMA`, `ELDE_TUT`, `MAX_ACILIS_UCRETI`).
 
 ## What is verified
 

@@ -17,9 +17,9 @@ import { fileURLToPath } from 'node:url';
 // Madenci: ortam değişkenleriyle değiştirilebilir. Varsayılan, test edildiği topluluk madencisi (Outcrop m26).
 // Hepimiz aynı madenciye yüklenmeyelim: güncel liste https://m1.flop.outcrop.vc/api/miners
 // ve https://testnet.flopscan.io (çevrimiçi madenciler).
-const MINER = process.env.FLOP_MINER || '5CXs5ahxjhRuYHFi2XLgG7oic9woYFMVNPTzEdcr2nbSYtmD';
-const ENDPOINT = process.env.FLOP_ENDPOINT || 'https://m26.flop.outcrop.vc';
-const MODEL = process.env.FLOP_MODEL || 'qwen/qwen3-14b';
+let MINER = process.env.FLOP_MINER || '5CXs5ahxjhRuYHFi2XLgG7oic9woYFMVNPTzEdcr2nbSYtmD';
+let ENDPOINT = process.env.FLOP_ENDPOINT || 'https://m26.flop.outcrop.vc';
+let MODEL = process.env.FLOP_MODEL || 'qwen/qwen3-14b';
 const MAX_ACILIS_UCRETI = 0.05; // FLOP; kanal açma ücreti bunun üstündeyse beklenir (normali ≈0.01)
 const UCRET_KATI = 2.5;        // açılış + kapanış + dalgalanma payı (ücretin katı)
 const SABIT_PAY = 0.3;         // FLOP
@@ -218,6 +218,28 @@ async function takiliKanaliCoz(d, pair) {
 }
 
 // --- Harcama -------------------------------------------------------------
+// Her harcamadan önce Outcrop listesinden o an boş yeri olan, teklifi 1 FLOP sınırına uyan madenci seçilir.
+// Liste okunamazsa ya da uygun madenci yoksa ayarlardaki madenci kullanılır.
+const MADENCI_LISTESI = process.env.FLOP_MINER_LIST || 'https://m1.flop.outcrop.vc/api/miners';
+async function madenciSec() {
+  if (process.env.FLOP_MINER) return; // elle seçilmişse dokunma
+  try {
+    const r = await fetch(MADENCI_LISTESI, { signal: AbortSignal.timeout(15000) });
+    const liste = (await r.json()).miners ?? [];
+    const uygun = liste
+      .filter((m) => m.ready && m.offerAvailable && !m.gasPaused && m.status === 'ready'
+        && Number(m.offerMinEscrowFlop) <= MAX_HARCAMA && (m.free_slots ?? 0) >= 2
+        && (m.realSuccessRate6h ?? 0) >= 50 && m.miner && m.endpoint && m.model)
+      .sort((x, y) => (y.free_slots - x.free_slots) || (y.realSuccessRate6h - x.realSuccessRate6h));
+    if (!uygun.length) { log('Uygun boş madenci bulunamadı, ayarlardaki madenci denenecek.', true); return; }
+    const m = uygun[0];
+    if (m.miner !== MINER) log(`Madenci seçildi: ${m.id ?? m.miner.slice(0, 8)} (${m.model}, boş yer ${m.free_slots}, en az emanet ${m.offerMinEscrowFlop}).`);
+    MINER = m.miner; ENDPOINT = m.endpoint; MODEL = m.model;
+  } catch (e) {
+    log('Madenci listesi okunamadı: ' + e.message, true);
+  }
+}
+
 async function madenciAyakta() {
   try {
     const r = await fetch(`${ENDPOINT}/session/info`, { signal: AbortSignal.timeout(15000) });
@@ -318,6 +340,7 @@ async function dongu(sifre, pair) {
           log(`Bekleniyor: ücret yüksek ya da bakiye az (açılış ücreti ${o.ucret.toFixed(3)}, bakiye ${o.bakiye.toFixed(3)}).`, true);
         } else if (kurtarma || uygunSayisi >= 3) { // normal harcamada ücret art arda 3 ölçümde uygun olmalı
           uygunSayisi = 0;
+          await madenciSec();
           if (!(await madenciAyakta())) {
             log('Madenci yanıt vermiyor, ödeme gönderilmedi.', true);
           } else {
