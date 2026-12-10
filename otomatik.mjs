@@ -14,12 +14,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // --- Ayarlar -------------------------------------------------------------
-// Madenci: ortam değişkenleriyle değiştirilebilir. Varsayılan, test edildiği topluluk madencisi (Outcrop m4).
+// Madenci: ortam değişkenleriyle değiştirilebilir. Varsayılan, test edildiği topluluk madencisi (Outcrop m26).
 // Hepimiz aynı madenciye yüklenmeyelim: güncel liste https://m1.flop.outcrop.vc/api/miners
 // ve https://testnet.flopscan.io (çevrimiçi madenciler).
-const MINER = process.env.FLOP_MINER || '5H4KCvVWZQzuhcWbfTyiAE3YREb2XH6CXms6vWYJEA9XnmGW';
-const ENDPOINT = process.env.FLOP_ENDPOINT || 'https://m4.flop.outcrop.vc';
-const MODEL = process.env.FLOP_MODEL || 'qwen/qwen3-8b';
+const MINER = process.env.FLOP_MINER || '5CXs5ahxjhRuYHFi2XLgG7oic9woYFMVNPTzEdcr2nbSYtmD';
+const ENDPOINT = process.env.FLOP_ENDPOINT || 'https://m26.flop.outcrop.vc';
+const MODEL = process.env.FLOP_MODEL || 'qwen/qwen3-14b';
 const MAX_ACILIS_UCRETI = 0.05; // FLOP; kanal açma ücreti bunun üstündeyse beklenir (normali ≈0.01)
 const UCRET_KATI = 2.5;        // açılış + kapanış + dalgalanma payı (ücretin katı)
 const SABIT_PAY = 0.3;         // FLOP
@@ -108,7 +108,7 @@ async function zincir(is) {
 
 // Yalnız ücret tahmini için örnek çağrı; imzalanmaz, gönderilmez.
 function ornekAcilis(api) {
-  const model = '0x2dc476dabd39fb86d216e04f3c50313a22fa9e5bfa65f8e236557c30ddfaba55';
+  const model = '0x4f8fcb1427199f8eaeaab751b6df123366a5792d021a695223c2c78e9e2634ce';
   return api.tx.computeChannel.forceOpen(
     MINER, model, model,
     '0xe991156ea50360c72a72245ce48f13dda2b4fb5a3abf146872abe93b2c0587a9', 'BF16',

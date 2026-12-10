@@ -58,9 +58,9 @@ Environment variables (all optional):
 | Variable | Default | Meaning |
 |---|---|---|
 | `FLOP_WALLET_DIR` | `~/.flop-testnet-agent` | Where the encrypted keystore and last claim live. Keep it outside the repo. |
-| `FLOP_MINER` | Outcrop m4 address | Miner account to pay. |
-| `FLOP_ENDPOINT` | `https://m4.flop.outcrop.vc` | That miner's endpoint (also used as the signed-offer index). |
-| `FLOP_MODEL` | `qwen/qwen3-8b` | Model to request. |
+| `FLOP_MINER` | Outcrop m26 address | Miner account to pay. |
+| `FLOP_ENDPOINT` | `https://m26.flop.outcrop.vc` | That miner's endpoint (also used as the signed-offer index). |
+| `FLOP_MODEL` | `qwen/qwen3-14b` | Model to request. |
 
 Please spread the load: pick a miner from <https://m1.flop.outcrop.vc/api/miners> or the online-miner view on <https://testnet.flopscan.io>. Spend limits are constants at the top of `otomatik.mjs` (`MIN_HARCAMA`, `MAX_HARCAMA`, `ELDE_TUT`, `MAX_ACILIS_UCRETI`).
 
