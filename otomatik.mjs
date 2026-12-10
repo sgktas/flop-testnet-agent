@@ -74,7 +74,7 @@ let sonMesaj = '';
 function log(mesaj, tekrarsiz = false) {
   if (tekrarsiz && mesaj === sonMesaj) return;
   sonMesaj = mesaj;
-  const satir = `${new Date().toLocaleString('tr-TR')} | ${mesaj}`;
+  const satir = `${new Date().toLocaleString('tr-TR')} | ${String(mesaj).replace(/[\u0000-\u0009\u000b-\u001f]/g, ' ').replace(/\n(?!\s)/g, '\n  ')}`;
   appendFileSync(KAYIT, satir + '\n');
   if (process.stdout.isTTY) console.log(satir);
 }
@@ -229,11 +229,16 @@ async function madenciSec() {
     const uygun = liste
       .filter((m) => m.ready && m.offerAvailable && !m.gasPaused && m.status === 'ready'
         && Number(m.offerMinEscrowFlop) <= MAX_HARCAMA && (m.free_slots ?? 0) >= 2
-        && (m.realSuccessRate6h ?? 0) >= 50 && m.miner && m.endpoint && m.model)
+        && (m.realSuccessRate6h ?? 0) >= 50
+        // Liste dışarıdan geliyor: değerler sıkı kalıplarla doğrulanır (CLI'a bayrak sızmasın, kayıt bozulmasın).
+        && /^5[1-9A-HJ-NP-Za-km-z]{46,47}$/.test(String(m.miner))
+        && /^https:\/\/m\d{1,3}\.flop\.outcrop\.vc$/.test(String(m.endpoint))
+        && /^[A-Za-z0-9][\w.\/-]{0,63}$/.test(String(m.model))
+        && /^[\w-]{1,16}$/.test(String(m.id)))
       .sort((x, y) => (y.free_slots - x.free_slots) || (y.realSuccessRate6h - x.realSuccessRate6h));
     if (!uygun.length) { log('Uygun boş madenci bulunamadı, ayarlardaki madenci denenecek.', true); return; }
     const m = uygun[0];
-    if (m.miner !== MINER) log(`Madenci seçildi: ${m.id ?? m.miner.slice(0, 8)} (${m.model}, boş yer ${m.free_slots}, en az emanet ${m.offerMinEscrowFlop}).`);
+    if (m.miner !== MINER) log(`Madenci seçildi: ${m.id} (${m.model}, boş yer ${Number(m.free_slots)}, en az emanet ${Number(m.offerMinEscrowFlop)}).`);
     MINER = m.miner; ENDPOINT = m.endpoint; MODEL = m.model;
   } catch (e) {
     log('Madenci listesi okunamadı: ' + e.message, true);
