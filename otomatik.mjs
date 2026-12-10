@@ -219,10 +219,11 @@ async function takiliKanaliCoz(d, pair) {
 
 // --- Harcama -------------------------------------------------------------
 // Her harcamadan önce Outcrop listesinden o an boş yeri olan, teklifi 1 FLOP sınırına uyan madenci seçilir.
-// Liste okunamazsa ya da uygun madenci yoksa ayarlardaki madenci kullanılır.
+// Uygun madenci yoksa false döner ve harcama yapılmaz (dolu madencide kanal reddedilir, ücret yanar).
+// Liste okunamazsa ayarlardaki madenci kullanılır.
 const MADENCI_LISTESI = process.env.FLOP_MINER_LIST || 'https://m1.flop.outcrop.vc/api/miners';
 async function madenciSec() {
-  if (process.env.FLOP_MINER) return; // elle seçilmişse dokunma
+  if (process.env.FLOP_MINER) return true; // elle seçilmişse dokunma
   try {
     const r = await fetch(MADENCI_LISTESI, { signal: AbortSignal.timeout(15000) });
     const liste = (await r.json()).miners ?? [];
@@ -236,12 +237,14 @@ async function madenciSec() {
         && /^[A-Za-z0-9][\w.\/-]{0,63}$/.test(String(m.model))
         && /^[\w-]{1,16}$/.test(String(m.id)))
       .sort((x, y) => (y.free_slots - x.free_slots) || (y.realSuccessRate6h - x.realSuccessRate6h));
-    if (!uygun.length) { log('Uygun boş madenci bulunamadı, ayarlardaki madenci denenecek.', true); return; }
+    if (!uygun.length) { log('Bekleniyor: 1 FLOP sınırına uyan boş madenci yok (ağ dolu).', true); return false; }
     const m = uygun[0];
     if (m.miner !== MINER) log(`Madenci seçildi: ${m.id} (${m.model}, boş yer ${Number(m.free_slots)}, en az emanet ${Number(m.offerMinEscrowFlop)}).`);
     MINER = m.miner; ENDPOINT = m.endpoint; MODEL = m.model;
+    return true;
   } catch (e) {
     log('Madenci listesi okunamadı: ' + e.message, true);
+    return true;
   }
 }
 
@@ -345,8 +348,9 @@ async function dongu(sifre, pair) {
           log(`Bekleniyor: ücret yüksek ya da bakiye az (açılış ücreti ${o.ucret.toFixed(3)}, bakiye ${o.bakiye.toFixed(3)}).`, true);
         } else if (kurtarma || uygunSayisi >= 3) { // normal harcamada ücret art arda 3 ölçümde uygun olmalı
           uygunSayisi = 0;
-          await madenciSec();
-          if (!(await madenciAyakta())) {
+          if (!(await madenciSec())) {
+            // ağ dolu: bu turda harcama yok, bir sonraki kontrolde yeniden bakılır
+          } else if (!(await madenciAyakta())) {
             log('Madenci yanıt vermiyor, ödeme gönderilmedi.', true);
           } else {
             if (kurtarma) {
