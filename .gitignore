@@ -4,6 +4,8 @@ otomatik-durum.json
 otomatik.log
 otomatik.pid
 otomatik.dur
+otomatik.sifirla
+iade-kuyrugu.txt
 oturum-*.log
 # Never commit wallets
 *.keystore

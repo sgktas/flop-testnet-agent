@@ -43,11 +43,13 @@ The FLOP CLI is pinned to `@flop-labs/cli@0.11.1`, the version these scripts wer
 | 5. Start the loop | `node otomatik.mjs` | Asks the password once and runs in the background. |
 | Status | `node otomatik.mjs durum` | Running or not, last log lines. |
 | Stop | `node otomatik.mjs durdur` | Stops within a minute. |
-| Refund a stuck channel | `node kanal-iade.mjs 0x<channel-id>` | Only an expired `Open` channel you own; asks for confirmation. |
+| Queue a refund (loop running) | `node otomatik.mjs iade 0x<channel-id>` | The running loop refunds it once the channel expires. No password needed. |
+| Reset the daily failure counter | `node otomatik.mjs sifirla` | Applied by the running loop on its next round. |
+| Refund a stuck channel (loop stopped) | `node kanal-iade.mjs 0x<channel-id>` | Only an expired `Open` channel you own; asks for confirmation. |
 
 What the loop does, every minute:
 
-1. If a previous channel is stuck, it waits for it to expire and refunds the escrow.
+1. If a previous channel is stuck, it waits for it to expire and refunds the escrow. When a session dies without printing its channel id (for example the miner never answers and the loop kills the CLI after 25 minutes), the loop scans the chain from the moment it started spending, finds the channel its wallet opened and refunds that.
 2. If nothing was spent since the last grant, it spends **once**: 0.6–1 FLOP, only when the open fee is ≤ 0.05 FLOP three readings in a row and the miner answers. With a small balance (under 4 FLOP, for example right after the 1 FLOP first claim) it makes one 0.6 FLOP "starter" spend when the fee is ≤ 0.02, at most 3 times in total.
 3. 24 hours after the last grant, it claims the next refill.
 

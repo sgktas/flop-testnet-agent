@@ -59,6 +59,9 @@ const DURUM = join(BURA, 'otomatik-durum.json');
 const KAYIT = join(BURA, 'otomatik.log');
 const PIDF = join(BURA, 'otomatik.pid');
 const DUR = join(BURA, 'otomatik.dur');
+// Dışarıdan istekler durum dosyasına değil bu dosyalara yazılır; döngü kendi kaydını yazarken onları silemez.
+const IADE_KUYRUK = join(BURA, 'iade-kuyrugu.txt'); // satır başına bir kanal numarası
+const SIFIRLA = join(BURA, 'otomatik.sifirla');     // varsa günlük hata sayacı sıfırlanır
 
 const SORULAR = [
   'Bir muhasebe sorumlusu aylık kapanışta hangi kontrolleri yapmalıdır?',
@@ -88,7 +91,7 @@ function durumOku() {
 const durumYaz = (d) => writeFileSync(DURUM, JSON.stringify(d, null, 2));
 
 // --- Zincir --------------------------------------------------------------
-async function zincir(is) {
+async function zincir(is, sureMs = 120000) {
   const { ApiPromise, WsProvider } = await import('@polkadot/api');
   const saglayici = new WsProvider(RPC, 5000, {}, 60000);
   let sayac;
@@ -99,7 +102,7 @@ async function zincir(is) {
         if (api.genesisHash.toHex() !== GENESIS) throw new Error('DUR: zincir kimliği beklenen testnet değil.');
         return is(api);
       })(),
-      new Promise((_, red) => { sayac = setTimeout(() => red(new Error('zincir yanıt vermedi')), 120000); }),
+      new Promise((_, red) => { sayac = setTimeout(() => red(new Error('zincir yanıt vermedi')), sureMs); }),
     ]);
   } finally {
     clearTimeout(sayac);
@@ -287,6 +290,50 @@ function harca(tutar, sifre) {
   });
 }
 
+// Oturum kesildiğinde araç kanal numarasını yazamayabilir. Harcamanın başladığı andan itibaren
+// zincirdeki blokları tarayıp bu cüzdanın açtığı kanalı bulur (yalnız okur, hiçbir şey imzalamaz).
+async function kanalBul(adres, baslangic) {
+  return zincir(async (api) => {
+    const hashAl = (n) => api.rpc.chain.getBlockHash(n);
+    const zaman = async (n) => Number((await (await api.at(await hashAl(n))).query.timestamp.now()).toString());
+    const son = Number((await api.rpc.chain.getHeader(await api.rpc.chain.getFinalizedHead())).number.toString());
+    const hedef = baslangic - 60 * 1000;
+    let alt = Math.max(1, son - 30000), ust = son;
+    while (ust - alt > 1) { const orta = Math.floor((alt + ust) / 2); if ((await zaman(orta)) < hedef) alt = orta; else ust = orta; }
+    for (let n = alt; n <= Math.min(son, alt + 600); n++) {
+      for (const { event } of await (await api.at(await hashAl(n))).query.system.events()) {
+        if (event.section !== 'computeChannel' || event.method !== 'ChannelOpened') continue;
+        const v = event.data.toHuman();
+        if (v.agent === adres && /^0x[0-9a-fA-F]{64}$/.test(String(v.channelId))) return v.channelId;
+      }
+    }
+    return null;
+  }, 10 * 60 * 1000);
+}
+
+// Başarısız harcamanın kanalını takibe alır; araç numarayı vermediyse zincirde arar.
+async function kanaliTakibeAl(d, s, adres, baslangic) {
+  d.takiliKanal = s.kanal;
+  if (d.takiliKanal) return;
+  try {
+    d.takiliKanal = await kanalBul(adres, baslangic);
+  } catch (e) {
+    log('Kanal zincirde aranamadı: ' + e.message);
+  }
+  if (d.takiliKanal) log(`Kanal zincirde bulundu, iade takibine alındı: ${d.takiliKanal.slice(0, 10)}…`);
+  else log('KANAL BULUNAMADI: zincirde bu harcamaya ait açık kanal görünmüyor (gönderilmemiş olabilir).');
+}
+
+function kuyruktanAl() {
+  if (!existsSync(IADE_KUYRUK)) return null;
+  const satirlar = readFileSync(IADE_KUYRUK, 'utf8').split(/\r?\n/).map((x) => x.trim()).filter((x) => /^0x[0-9a-fA-F]{64}$/.test(x));
+  const ilk = satirlar.shift() ?? null;
+  if (satirlar.length) writeFileSync(IADE_KUYRUK, satirlar.join('\n') + '\n');
+  else rmSync(IADE_KUYRUK, { force: true });
+  if (ilk) log(`İade kuyruğundan kanal alındı: ${ilk.slice(0, 10)}…`);
+  return ilk;
+}
+
 // --- Faucet --------------------------------------------------------------
 async function faucetDene(d, pair) {
   const al = async (url, secenek) => {
@@ -339,6 +386,12 @@ async function dongu(sifre, pair) {
   while (!existsSync(DUR)) {
     const d = durumOku();
     try {
+      if (existsSync(SIFIRLA)) {
+        d.hatalar = [];
+        rmSync(SIFIRLA, { force: true });
+        log('Günlük hata sayacı istek üzerine sıfırlandı.');
+      }
+      if (!d.takiliKanal) d.takiliKanal = kuyruktanAl();
       if (d.takiliKanal) await takiliKanaliCoz(d, pair);
       d.hatalar = d.hatalar.filter((t) => Date.now() - t < 24 * SAAT);
       if (!d.takiliKanal && !d.harcandi) {
@@ -364,6 +417,7 @@ async function dongu(sifre, pair) {
               log(`KURTARMA DENEMESİ ${d.kurtarmaSayisi}/${KURTARMA_SINIRI}.`);
             }
             log(`Harcama gönderiliyor: ${tutar.toFixed(1)} FLOP (açılış ücreti ${o.ucret.toFixed(2)}, bakiye ${o.bakiye.toFixed(2)}).`);
+            const baslangic = Date.now();
             const s = await harca(tutar, sifre);
             if (s.basarili) {
               d.harcandi = true;
@@ -377,9 +431,8 @@ async function dongu(sifre, pair) {
               log(`Gönderilemedi, para gitmedi (${s.mesaj}). 5 dakika sonra yeniden denenecek.`);
             } else {
               d.hatalar.push(Date.now());
-              d.takiliKanal = s.kanal;
               log(`Harcama başarısız: ${s.mesaj ?? 'bilinmeyen hata'}`);
-              if (!s.kanal) log('KANAL NUMARASI ALINAMADI: emanet kilitli kalmış olabilir, elle kontrol gerekir.');
+              await kanaliTakibeAl(d, s, pair.address, baslangic);
             }
           }
         }
@@ -428,6 +481,7 @@ async function tekDeneme(sifre, pair) {
   }
   if (!o) return bitir();
   log(`Harcama gönderiliyor: ${TEK_TUTAR} FLOP (açılış ücreti ${o.ucret.toFixed(2)}, bakiye ${o.bakiye.toFixed(2)}).`);
+  const baslangic = Date.now();
   const s = await harca(TEK_TUTAR, sifre);
   if (s.basarili) {
     d.harcandi = true;
@@ -436,9 +490,9 @@ async function tekDeneme(sifre, pair) {
     return dongu(sifre, pair);
   }
   d.hatalar.push(Date.now());
-  d.takiliKanal = s.kanal;
-  durumYaz(d);
   log(`Harcama başarısız: ${s.mesaj ?? 'bilinmeyen hata'}`);
+  await kanaliTakibeAl(d, s, pair.address, baslangic);
+  durumYaz(d);
   log('TEK DENEME BAŞARISIZ, yeni deneme yapılmayacak.');
   bitir();
 }
@@ -502,6 +556,16 @@ async function main(komut) {
     writeFileSync(DUR, '');
     return console.log('Durdurma istendi; en geç 1 dakika içinde (süren işlem bitince) duracak.');
   }
+  if (komut === 'iade') {
+    const k = process.argv[3] ?? '';
+    if (!/^0x[0-9a-fA-F]{64}$/.test(k)) return console.log('Kullanım: node otomatik.mjs iade 0x<64 haneli kanal numarası>');
+    appendFileSync(IADE_KUYRUK, k + '\n');
+    return console.log('İade kuyruğuna eklendi. Döngü sıradaki turda kanalı kontrol eder, süresi dolunca emaneti geri alır.');
+  }
+  if (komut === 'sifirla') {
+    writeFileSync(SIFIRLA, '');
+    return console.log('Günlük hata sayacı döngünün sıradaki turunda sıfırlanacak.');
+  }
   if (komut === 'deneme') {
     const adres = readJson(WALLET).address;
     const o = await olc(adres);
@@ -512,7 +576,7 @@ async function main(komut) {
     console.log('Tek deneme izlemesi (60 sn):', an ? `uygun an görüldü, ücret ${an.ucret.toFixed(2)}` : 'uygun an görülmedi', '(hiçbir şey gönderilmedi)');
     process.exit(0);
   }
-  if (komut && komut !== 'tek') return console.log('Kullanım: node otomatik.mjs [tek | durum | durdur | deneme]');
+  if (komut && komut !== 'tek') return console.log('Kullanım: node otomatik.mjs [tek | durum | durdur | deneme | iade <kanal> | sifirla]');
   if (calisiyorMu()) return console.log('Zaten çalışıyor. Bakmak için: node otomatik.mjs durum');
   const sifre = await sifreSor();
   await cuzdanAc(sifre); // yanlış şifre burada hata verir
