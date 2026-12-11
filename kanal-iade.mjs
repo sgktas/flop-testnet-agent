@@ -1,3 +1,4 @@
+import { refundEvent } from './oturum.mjs';
 // FLOP TESTNET: süresi dolmuş, takılı kalan ödeme kanalından emanet FLOP'u iade alır.
 // Zincirdeki computeChannel.timeout(kanal) çağrısını yapar ("Open" kanal, süre dolduktan sonra tam iade).
 // Kullanım: node kanal-iade.mjs <kanal-id>
@@ -88,18 +89,23 @@ try {
   if ((await askLine('İade işlemini göndermek için EVET yaz: ')) !== 'EVET') {
     console.log('İptal edildi. Hiçbir şey gönderilmedi.');
   } else {
-    console.log('Gönderiliyor, bir blokta yer alana kadar bekleniyor (birkaç dakika sürebilir)...');
+    console.log('Gönderiliyor, kesinleşene kadar bekleniyor (birkaç dakika sürebilir)...');
     await new Promise((resolve, reject) => {
       const sure = setTimeout(() => reject(new Error('Zaman aşımı: sonucu explorer ya da bakiyeyle kontrol et, TEKRAR GÖNDERME.')), 10 * 60 * 1000);
       tx.signAndSend(pair, (r) => {
+        if (!r.status.isFinalized) return;
         if (r.dispatchError) {
           clearTimeout(sure);
           const d = r.dispatchError;
           const m = d.isModule ? (({ section, name }) => `${section}.${name}`)(api.registry.findMetaError(d.asModule)) : d.toString();
           reject(new Error('İşlem reddedildi: ' + m));
-        } else if (r.status.isInBlock || r.status.isFinalized) {
+        } else {
+          if (!refundEvent(r.events, kanalId, 'timeout')) {
+            clearTimeout(sure);
+            return reject(new Error('İade olayı doğrulanamadı. Tekrar göndermeden önce kontrol edin.'));
+          }
           clearTimeout(sure);
-          console.log('Blokta:', (r.status.asInBlock ?? r.status.asFinalized).toHex());
+          console.log('Blokta:', r.status.asFinalized.toHex());
           for (const { event } of r.events) console.log(' olay:', `${event.section}.${event.method}`);
           resolve();
         }

@@ -7,6 +7,7 @@
 //   node otomatik.mjs deneme   -> salt okunur tek kontrol, şifre istemez, hiçbir şey göndermez
 // Şifre diske yazılmaz; yalnız çalışan sürecin belleğinde durur. Bilgisayar kapanınca yeniden başlatılır.
 
+import { candidates, session, refundEvent } from './oturum.mjs';
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -17,10 +18,10 @@ import { fileURLToPath } from 'node:url';
 // Madenci: ortam değişkenleriyle değiştirilebilir. Varsayılan, test edildiği topluluk madencisi (Outcrop m26).
 // Hepimiz aynı madenciye yüklenmeyelim: güncel liste https://m1.flop.outcrop.vc/api/miners
 // ve https://testnet.flopscan.io (çevrimiçi madenciler).
-let MINER = process.env.FLOP_MINER || '5CXs5ahxjhRuYHFi2XLgG7oic9woYFMVNPTzEdcr2nbSYtmD';
-let ENDPOINT = process.env.FLOP_ENDPOINT || 'https://m26.flop.outcrop.vc';
-let INDEXER = process.env.FLOP_INDEXER_URL || null; // imzalı teklif dizini; boşsa madenci adresi kullanılır
-let MODEL = process.env.FLOP_MODEL || 'qwen/qwen3-14b';
+const MINER = process.env.FLOP_MINER || '5CXs5ahxjhRuYHFi2XLgG7oic9woYFMVNPTzEdcr2nbSYtmD';
+const ENDPOINT = process.env.FLOP_ENDPOINT || 'https://m26.flop.outcrop.vc';
+const INDEXER = process.env.FLOP_INDEXER_URL || null; // imzalı teklif dizini; boşsa madenci adresi kullanılır
+const MODEL = process.env.FLOP_MODEL || 'qwen/qwen3-14b';
 const MAX_ACILIS_UCRETI = 0.05; // FLOP; kanal açma ücreti bunun üstündeyse beklenir (normali ≈0.01)
 const UCRET_KATI = 2.5;        // açılış + kapanış + dalgalanma payı (ücretin katı)
 const SABIT_PAY = 0.3;         // FLOP
@@ -29,7 +30,7 @@ const MAX_HARCAMA = 1.0;       // FLOP; KURAL: harcama küçük ve sabit, bakiye
 const ELDE_TUT = 3.0;          // FLOP; harcamadan sonra bakiye bunun altına düşecekse harcama yapılmaz
 const GUNLUK_HATA_SINIRI = 2;  // 24 saatte bu kadar başarısız harcamadan sonra beklenir
 const KONTROL_SN = 60;
-// "tek" komutu: ücret saniyede bir okunur, uygun görülür görülmez TEK bir küçük harcama gönderilir.
+// Tek deneme de aynı imzalı teklif kontrolünden geçer.
 const TEK_UCRET_SINIRI = 0.05; // FLOP
 const TEK_TUTAR = 0.6;         // FLOP
 // Başlangıç/kurtarma: bakiye ELDE_TUT altındaysa (ör. ilk talepten gelen 1 FLOP), musluğu açacak
@@ -54,7 +55,7 @@ const BURA = dirname(fileURLToPath(import.meta.url));
 const CUZDAN_DIR = process.env.FLOP_WALLET_DIR || join(homedir(), '.flop-testnet-agent');
 const WALLET = join(CUZDAN_DIR, 'cuzdan-sifreli.json');
 const CLAIM = join(CUZDAN_DIR, 'son-talep.json');
-const CLI = join(BURA, 'node_modules', '@flop-labs', 'cli', 'dist', 'cli.js');
+const modules = join(BURA, 'node_modules');
 const DURUM = join(BURA, 'otomatik-durum.json');
 const KAYIT = join(BURA, 'otomatik.log');
 const PIDF = join(BURA, 'otomatik.pid');
@@ -102,7 +103,7 @@ async function zincir(is, sureMs = 120000) {
         if (api.genesisHash.toHex() !== GENESIS) throw new Error('DUR: zincir kimliği beklenen testnet değil.');
         return is(api);
       })(),
-      new Promise((_, red) => { sayac = setTimeout(() => red(new Error('zincir yanıt vermedi')), sureMs); }),
+      sureMs === null ? new Promise(() => {}) : new Promise((_, red) => { sayac = setTimeout(() => red(new Error('zincir yanıt vermedi')), sureMs); }),
     ]);
   } finally {
     clearTimeout(sayac);
@@ -110,53 +111,10 @@ async function zincir(is, sureMs = 120000) {
   }
 }
 
-// Yalnız ücret tahmini için örnek çağrı; imzalanmaz, gönderilmez.
-function ornekAcilis(api) {
-  const model = '0x4f8fcb1427199f8eaeaab751b6df123366a5792d021a695223c2c78e9e2634ce';
-  return api.tx.computeChannel.forceOpen(
-    MINER, model, model,
-    '0xe991156ea50360c72a72245ce48f13dda2b4fb5a3abf146872abe93b2c0587a9', 'BF16',
-    '0x74e9d456ac55e93523e20f3a0012c883a18a61c1c23888593ac37b3a297c8838',
-    { maxTurns: '1', maxDuration: '1200', reattestEvery: '1' },
-    '8000000000000000000', '2226815649001021430');
-}
-
 async function ucretVeBakiye(api, tx, adres) {
   const ucret = Number((await tx.paymentInfo(adres)).partialFee.toBigInt()) / 1e18;
   const bakiye = Number((await api.query.system.account(adres)).data.free.toBigInt()) / 1e18;
   return { ucret, bakiye };
-}
-
-async function olc(adres) {
-  return zincir((api) => ucretVeBakiye(api, ornekAcilis(api), adres));
-}
-
-// Tek deneme için: tek bağlantı üzerinden saniyede bir okur, uygun anı görünce döner.
-// Durdurma istenirse ya da "bitis" zamanı geçerse null döner.
-async function uygunAniBekle(adres, { bitis = Infinity, nabiz = () => {} } = {}) {
-  const { ApiPromise, WsProvider } = await import('@polkadot/api');
-  const saglayici = new WsProvider(RPC, 5000, {}, 60000);
-  try {
-    const api = await ApiPromise.create({ provider: saglayici, noInitWarn: true });
-    if (api.genesisHash.toHex() !== GENESIS) throw new Error('DUR: zincir kimliği beklenen testnet değil.');
-    const tx = ornekAcilis(api);
-    let madenciZamani = 0;
-    let madenciVar = false;
-    while (!existsSync(DUR) && Date.now() < bitis) {
-      // Madenci önceden kontrol edilir ki uygun an gelince gönderim gecikmesin.
-      if (Date.now() - madenciZamani > 60000) {
-        madenciVar = await madenciAyakta();
-        madenciZamani = Date.now();
-        nabiz();
-      }
-      const o = await ucretVeBakiye(api, tx, adres);
-      if (madenciVar && o.ucret <= TEK_UCRET_SINIRI && o.bakiye >= o.ucret + TEK_TUTAR + SABIT_PAY) return o;
-      await uyu(1000);
-    }
-    return null;
-  } finally {
-    await saglayici.disconnect().catch(() => {});
-  }
 }
 
 function harcamaTutari({ ucret, bakiye }) {
@@ -189,14 +147,41 @@ function iadeBilgisi(k) {
 
 async function takiliKanaliCoz(d, pair) {
   await zincir(async (api) => {
-    const k = (await api.query.computeChannel.channels(d.takiliKanal)).toHuman();
+    const hash = await api.rpc.chain.getFinalizedHead();
+    const baslik = await api.rpc.chain.getHeader(hash);
+    const kanal = d.takiliKanal;
+    const at = await api.at(hash);
+    const k = (await at.query.computeChannel.channels(kanal)).toHuman();
     const iade = iadeBilgisi(k);
     if (!iade) {
-      log(`Kanal ${d.takiliKanal.slice(0, 10)}… için iade edilecek emanet yok, takip bitti.`);
+      if (k?.state !== 'Closed' && !k?.state?.Closed) {
+        log('Kanalın kesin sonucu bekleniyor: ' + kanal, true);
+        return;
+      }
+      if (d.acilisBloku != null) {
+        // İlk kesin kapanış bloğunu bul. Kapalı kanal iade de olabilir.
+        let lo = d.acilisBloku, hi = Number(baslik.number.toString());
+        while (lo < hi) {
+          const mid = Math.floor((lo + hi) / 2);
+          const view = await api.at(await api.rpc.chain.getBlockHash(mid));
+          const state = (await view.query.computeChannel.channels(kanal)).toHuman()?.state;
+          if (state === 'Closed' || state?.Closed) hi = mid;
+          else lo = mid + 1;
+        }
+        const view = await api.at(await api.rpc.chain.getBlockHash(hi));
+        const events = await view.query.system.events();
+        const terminal = events.find(({event:e}) => e.section === 'computeChannel'
+          && ['Settled','TimedOutRefunded','ForceOpenExpired','AuditDataForfeited'].includes(e.method)
+          && e.data[0].toHex() === kanal);
+        if (!terminal) return log('Kapanış olayı doğrulanamadı, takip sürüyor.', true);
+        const e = terminal.event;
+        d.harcandi = e.method === 'Settled' && BigInt(e.data[1].toString()) > 0n;
+        log('Kesinleşen kanal sonucu: ' + e.method + ' ' + kanal);
+      }
       d.takiliKanal = null;
+      delete d.acilisBloku;
       return;
     }
-    const baslik = await api.rpc.chain.getHeader(await api.rpc.chain.getFinalizedHead());
     if (BigInt(baslik.number.toString()) <= iade.sonBlok) {
       log('Kilitli kanalın süresi dolmadı, iade için bekleniyor.', true);
       return;
@@ -212,117 +197,90 @@ async function takiliKanaliCoz(d, pair) {
     }
     await new Promise((tamam, red) => {
       tx.signAndSend(pair, (r) => {
+        if (!r.status.isFinalized) return;
         if (r.dispatchError) red(new Error('iade reddedildi: ' + r.dispatchError.toString()));
-        else if (r.status.isInBlock || r.status.isFinalized) tamam();
+        else if (refundEvent(r.events, kanal, iade.komut)) tamam();
+        else red(new Error('İade olayı doğrulanamadı.'));
       }).catch(red);
     });
+    delete d.acilisBloku;
     log('Açık kalan kanalın emaneti geri alındı.');
     d.takiliKanal = null;
   });
 }
 
 // --- Harcama -------------------------------------------------------------
-// Her harcamadan önce Outcrop listesinden o an boş yeri olan, teklifi 1 FLOP sınırına uyan madenci seçilir.
-// Uygun madenci yoksa false döner ve harcama yapılmaz (dolu madencide kanal reddedilir, ücret yanar).
-// Liste okunamazsa ayarlardaki madenci kullanılır.
 const MADENCI_LISTESI = process.env.FLOP_MINER_LIST || 'https://m1.flop.outcrop.vc/api/miners';
-async function madenciSec() {
-  if (process.env.FLOP_MINER) return true; // elle seçilmişse dokunma
-  try {
-    const r = await fetch(MADENCI_LISTESI, { signal: AbortSignal.timeout(15000) });
-    const govde = await r.json();
-    const liste = govde.miners ?? [];
-    const uygun = liste
-      .filter((m) => m.ready && m.offerAvailable && !m.gasPaused && m.status === 'ready'
-        && Number(m.offerMinEscrowFlop) <= MAX_HARCAMA && (m.free_slots ?? 0) >= 2
-        && (m.realSuccessRate6h ?? 0) >= 50
-        // Liste dışarıdan geliyor: değerler sıkı kalıplarla doğrulanır (CLI'a bayrak sızmasın, kayıt bozulmasın).
-        && /^5[1-9A-HJ-NP-Za-km-z]{46,47}$/.test(String(m.miner))
-        && /^https:\/\/m\d{1,3}\.flop\.outcrop\.vc$/.test(String(m.endpoint))
-        && /^[A-Za-z0-9][\w.\/-]{0,63}$/.test(String(m.model))
-        && /^[\w-]{1,16}$/.test(String(m.id)))
-      .sort((x, y) => (y.free_slots - x.free_slots) || (y.realSuccessRate6h - x.realSuccessRate6h));
-    if (!uygun.length) { log('Bekleniyor: 1 FLOP sınırına uyan boş madenci yok (ağ dolu).', true); return false; }
-    const m = uygun[0];
-    if (m.miner !== MINER) log(`Madenci seçildi: ${m.id} (${m.model}, boş yer ${Number(m.free_slots)}, en az emanet ${Number(m.offerMinEscrowFlop)}).`);
-    MINER = m.miner; ENDPOINT = m.endpoint; MODEL = m.model;
-    // Teklifler filonun ortak dizininde durur (madencinin kendi adresinde değil).
-    if (!process.env.FLOP_INDEXER_URL && /^https:\/\/m\d{1,3}\.flop\.outcrop\.vc$/.test(String(govde.indexerUrl))) INDEXER = govde.indexerUrl;
-    return true;
-  } catch (e) {
-    log('Madenci listesi okunamadı: ' + e.message, true);
-    return true;
-  }
+
+function kosullar(budget, kurtarma, tek) {
+  return {
+    budget, modules,
+    feeLimit: kurtarma ? KURTARMA_UCRET_SINIRI : tek ? TEK_UCRET_SINIRI : MAX_ACILIS_UCRETI,
+    allowed: o => kurtarma ? kurtarmaUygun(o) :
+      o.bakiye >= budget + ELDE_TUT + UCRET_KATI * o.ucret && budget <= MAX_HARCAMA,
+  };
 }
 
-async function madenciAyakta() {
-  try {
-    const r = await fetch(`${ENDPOINT}/session/info`, { signal: AbortSignal.timeout(15000) });
-    return r.status === 401;
-  } catch { return false; }
-}
-
-function harca(tutar, sifre) {
-  return new Promise((coz) => {
-    const soru = SORULAR[Math.floor(Math.random() * SORULAR.length)];
-    const p = spawn(process.execPath, [CLI, '--network', 'testnet', '--keystore', WALLET, '--password-env', 'FLOP_PW',
-      'session', 'run', '--via', 'offer', '--indexer', INDEXER || ENDPOINT, '--miner', MINER, '--endpoint', ENDPOINT, '--model', MODEL,
-      '--max-duration', '1200', '--max-flop', tutar.toFixed(1), '--max-tokens', '256', '--prompt', soru, '--json'],
-    { env: { ...process.env, FLOP_PW: sifre, FLOP_RPC_TIMEOUT_MS: '60000' }, windowsHide: true });
-    let cikti = '';
-    // Aracın tam çıktısı, her parçanın geldiği saatle birlikte ayrı bir dosyaya yazılır (şifre çıktıda yer almaz).
-    const dosya = join(BURA, `oturum-${new Date().toISOString().replace(/[:.]/g, '-')}.log`);
-    const yaz = (kaynak, x) => appendFileSync(dosya, `--- ${new Date().toLocaleTimeString('tr-TR')} ${kaynak}\n${sifre ? String(x).replaceAll(sifre, '***') : String(x)}\n`);
-    yaz('başladı', `tutar ${tutar.toFixed(1)}, madenci ${MINER}, soru: ${soru}`);
-    p.stdout.on('data', (x) => { cikti += x; yaz('stdout', x); });
-    p.stderr.on('data', (x) => { cikti += x; yaz('stderr', x); });
-    const sure = setTimeout(() => p.kill(), 25 * 60 * 1000);
-    p.on('close', (kod) => {
-      clearTimeout(sure);
-      yaz('bitti', `çıkış kodu ${kod}`);
-      log(`Tam çıktı: ${dosya}`);
-      const al = (ad) => cikti.match(new RegExp(`"${ad}":\\s*"([^"]+)"`))?.[1] ?? null;
-      const mesaj = al('message');
-      // Bu iki hata zincire hiçbir şey gönderilmeden çıkar: ücret yanmaz, emanet kilitlenmez.
-      const gonderilmedi = /could not connect to wss:|No channel was submitted/.test(mesaj ?? '');
-      coz({ basarili: kod === 0 && al('settle_tx') !== null, settle: al('settle_tx'), kanal: al('channel'), mesaj, gonderilmedi });
-    });
-  });
-}
-
-// Oturum kesildiğinde araç kanal numarasını yazamayabilir. Harcamanın başladığı andan itibaren
-// zincirdeki blokları tarayıp bu cüzdanın açtığı kanalı bulur (yalnız okur, hiçbir şey imzalamaz).
-async function kanalBul(adres, baslangic) {
-  return zincir(async (api) => {
-    const hashAl = (n) => api.rpc.chain.getBlockHash(n);
-    const zaman = async (n) => Number((await (await api.at(await hashAl(n))).query.timestamp.now()).toString());
-    const son = Number((await api.rpc.chain.getHeader(await api.rpc.chain.getFinalizedHead())).number.toString());
-    const hedef = baslangic - 60 * 1000;
-    let alt = Math.max(1, son - 30000), ust = son;
-    while (ust - alt > 1) { const orta = Math.floor((alt + ust) / 2); if ((await zaman(orta)) < hedef) alt = orta; else ust = orta; }
-    for (let n = alt; n <= Math.min(son, alt + 600); n++) {
-      for (const { event } of await (await api.at(await hashAl(n))).query.system.events()) {
-        if (event.section !== 'computeChannel' || event.method !== 'ChannelOpened') continue;
-        const v = event.data.toHuman();
-        if (v.agent === adres && /^0x[0-9a-fA-F]{64}$/.test(String(v.channelId))) return v.channelId;
+async function olc(address, d, tek = false) {
+  return zincir(async api => {
+    const {data} = await api.query.system.account(address);
+    const bakiye = Number(data.free.toBigInt() - data.frozen.toBigInt()) / 1e18;
+    const normal = d.hatalar.filter(t => Date.now() - t < 24 * SAAT).length < GUNLUK_HATA_SINIRI
+      ? harcamaTutari({bakiye, ucret:MAX_ACILIS_UCRETI}) : 0;
+    const kurtarma = !tek && !normal && kurtarmaHakkiVar(d) && bakiye < KURTARMA_UST_BAKIYE;
+    const budget = kurtarma ? KURTARMA_TUTAR : tek && normal ? TEK_TUTAR : normal;
+    if (!budget) return null;
+    let list;
+    if (process.env.FLOP_MINER) {
+      list = [{miner:MINER, endpoint:ENDPOINT, model:MODEL, indexerUrl:INDEXER || ENDPOINT}];
+    } else {
+      const r = await fetch(MADENCI_LISTESI, {signal:AbortSignal.timeout(15000), redirect:'error'});
+      if (!r.ok) throw Error('Madenci listesi alınamadı.');
+      list = candidates(await r.json(),budget,INDEXER);
+    }
+    for (const config of list.slice(0,5)) {
+      try {
+        const quote = await session({...kosullar(budget,kurtarma,tek), api, config,
+          signer:{address}, prompt:SORULAR[0]});
+        return {...quote,kurtarma,tek};
+      } catch (e) {
+        if (e.code === 'ERR_MODULE_NOT_FOUND' || e instanceof TypeError && !e.cause) throw e;
+        // Bir sonraki aday yalnızca salt okunur kontrolde denenir.
       }
     }
     return null;
-  }, 10 * 60 * 1000);
+  });
 }
 
-// Başarısız harcamanın kanalını takibe alır; araç numarayı vermediyse zincirde arar.
-async function kanaliTakibeAl(d, s, adres, baslangic) {
-  d.takiliKanal = s.kanal;
-  if (d.takiliKanal) return;
+async function harca(o, pair, d) {
+  const nabiz = setInterval(nabizYaz, 30000);
   try {
-    d.takiliKanal = await kanalBul(adres, baslangic);
+    const result = await zincir(api => session({
+      ...kosullar(o.budget,o.kurtarma,o.tek), api, config:o.config, signer:pair,
+      prompt:SORULAR[Math.floor(Math.random() * SORULAR.length)],
+      stopped:() => existsSync(DUR) || d.takiliKanal || d.harcandi,
+      record(id, block) {
+        d.takiliKanal = id;
+        d.acilisBloku = block;
+        durumYaz(d);
+      },
+    }), null);
+    if (result.basarili) {
+      d.takiliKanal = null;
+      delete d.acilisBloku;
+      d.harcandi = true;
+      durumYaz(d);
+    }
+    return result;
   } catch (e) {
-    log('Kanal zincirde aranamadı: ' + e.message);
+    if (e.message.startsWith('DUR:')) throw e;
+    return {basarili:false, gonderilmedi:!d.takiliKanal,
+      mesaj:d.takiliKanal ? 'Kanal takibe alındı.' : 'Son teklif veya ücret kontrolü geçilemedi.'};
+  } finally {
+    clearInterval(nabiz);
   }
-  if (d.takiliKanal) log(`Kanal zincirde bulundu, iade takibine alındı: ${d.takiliKanal.slice(0, 10)}…`);
-  else log('KANAL BULUNAMADI: zincirde bu harcamaya ait açık kanal görünmüyor (gönderilmemiş olabilir).');
 }
+
 
 function kuyruktanAl() {
   if (!existsSync(IADE_KUYRUK)) return null;
@@ -380,7 +338,7 @@ async function faucetDene(d, pair) {
 }
 
 // --- Döngü ---------------------------------------------------------------
-async function dongu(sifre, pair) {
+async function dongu(pair) {
   let uygunSayisi = 0;
   log('Otomatik döngü başladı.');
   while (!existsSync(DUR)) {
@@ -395,49 +353,39 @@ async function dongu(sifre, pair) {
       if (d.takiliKanal) await takiliKanaliCoz(d, pair);
       d.hatalar = d.hatalar.filter((t) => Date.now() - t < 24 * SAAT);
       if (!d.takiliKanal && !d.harcandi) {
-        const o = await olc(pair.address);
-        // Günlük hata sınırı normal harcamayı durdurur; kurtarmanın kendi sayacı vardır.
-        const normal = d.hatalar.length < GUNLUK_HATA_SINIRI ? harcamaTutari(o) : 0;
-        const kurtarma = !normal && kurtarmaHakkiVar(d) && kurtarmaUygun(o);
-        const tutar = kurtarma ? KURTARMA_TUTAR : normal;
-        uygunSayisi = tutar ? uygunSayisi + 1 : 0;
-        if (!tutar) {
-          log(`Bekleniyor: ücret yüksek ya da bakiye az (açılış ücreti ${o.ucret.toFixed(3)}, bakiye ${o.bakiye.toFixed(3)}).`, true);
-        } else if (kurtarma || uygunSayisi >= 3) { // normal harcamada ücret art arda 3 ölçümde uygun olmalı
+        const o = await olc(pair.address, d);
+        uygunSayisi = o ? uygunSayisi + 1 : 0;
+        if (!o) {
+          log('Bekleniyor: uygun ücret, bakiye ve doğrulanmış teklif bir arada bulunamadı.', true);
+        } else if (o.kurtarma || uygunSayisi >= 3) {
           uygunSayisi = 0;
-          if (!(await madenciSec())) {
-            // ağ dolu: bu turda harcama yok, bir sonraki kontrolde yeniden bakılır
-          } else if (!(await madenciAyakta())) {
-            log('Madenci yanıt vermiyor, ödeme gönderilmedi.', true);
-          } else {
+          const {budget:tutar, kurtarma} = o;
+          if (kurtarma) {
+            d.kurtarmaSayisi = (d.kurtarmaSayisi ?? 0) + 1; // gönderimden ÖNCE yazılır: yarıda kesilse de hak düşer
+            d.kurtarmaSon = Date.now();
+            durumYaz(d);
+            log(`KURTARMA DENEMESİ ${d.kurtarmaSayisi}/${KURTARMA_SINIRI}.`);
+          }
+          log(`Harcama gönderiliyor: ${tutar.toFixed(1)} FLOP (açılış ücreti ${o.ucret.toFixed(2)}, bakiye ${o.bakiye.toFixed(2)}).`);
+          const s = await harca(o, pair, d);
+          if (s.basarili) {
+            d.harcandi = true;
+            log(`HARCAMA BAŞARILI: ${tutar.toFixed(1)} FLOP (settle ${s.settle}).`);
+          } else if (s.gonderilmedi) {
+            // Hiçbir şey gönderilmedi: hak geri verilir, 5 dakika sonra yeniden denenir.
             if (kurtarma) {
-              d.kurtarmaSayisi = (d.kurtarmaSayisi ?? 0) + 1; // gönderimden ÖNCE yazılır: yarıda kesilse de hak düşer
-              d.kurtarmaSon = Date.now();
-              durumYaz(d);
-              log(`KURTARMA DENEMESİ ${d.kurtarmaSayisi}/${KURTARMA_SINIRI}.`);
+              d.kurtarmaSayisi -= 1;
+              d.kurtarmaSon = Date.now() - (KURTARMA_ARA_DK - 5) * 60 * 1000;
             }
-            log(`Harcama gönderiliyor: ${tutar.toFixed(1)} FLOP (açılış ücreti ${o.ucret.toFixed(2)}, bakiye ${o.bakiye.toFixed(2)}).`);
-            const baslangic = Date.now();
-            const s = await harca(tutar, sifre);
-            if (s.basarili) {
-              d.harcandi = true;
-              log(`HARCAMA BAŞARILI: ${tutar.toFixed(1)} FLOP (settle ${s.settle}).`);
-            } else if (s.gonderilmedi) {
-              // Hiçbir şey gönderilmedi: hak geri verilir, 5 dakika sonra yeniden denenir.
-              if (kurtarma) {
-                d.kurtarmaSayisi -= 1;
-                d.kurtarmaSon = Date.now() - (KURTARMA_ARA_DK - 5) * 60 * 1000;
-              }
-              log(`Gönderilemedi, para gitmedi (${s.mesaj}). 5 dakika sonra yeniden denenecek.`);
-            } else {
-              d.hatalar.push(Date.now());
-              log(`Harcama başarısız: ${s.mesaj ?? 'bilinmeyen hata'}`);
-              await kanaliTakibeAl(d, s, pair.address, baslangic);
-            }
+            log(`Gönderilemedi, para gitmedi (${s.mesaj}). 5 dakika sonra yeniden denenecek.`);
+          } else {
+            d.hatalar.push(Date.now());
+            log(`Harcama başarısız: ${s.mesaj ?? 'bilinmeyen hata'}`);
           }
         }
       }
-      if (d.harcandi && Date.now() - d.sonGrant >= 24 * SAAT && Date.now() >= d.faucetBekle) {
+
+      if (!d.takiliKanal && d.harcandi && Date.now() - d.sonGrant >= 24 * SAAT && Date.now() >= d.faucetBekle) {
         await faucetDene(d, pair);
       }
     } catch (e) {
@@ -462,36 +410,37 @@ const nabizYaz = () => writeFileSync(PIDF, JSON.stringify({ pid: process.pid, na
 
 // --- Tek deneme ------------------------------------------------------------
 // Başarılıysa normal döngüye geçer (faucet talebi orada yapılır); başarısızsa sistem durur.
-async function tekDeneme(sifre, pair) {
+async function tekDeneme(pair) {
   const d = durumOku();
-  if (d.harcandi || d.takiliKanal) {
+  if (d.harcandi || d.takiliKanal || existsSync(IADE_KUYRUK) && readFileSync(IADE_KUYRUK,'utf8').trim()) {
     log('Tek deneme atlandı: önceki harcama ya da kanal henüz sonuçlanmamış. Normal döngü çalışıyor.');
-    return dongu(sifre, pair);
+    return dongu(pair);
   }
   log(`TEK DENEME bekliyor: ücret ${TEK_UCRET_SINIRI} FLOP ya da altına inince ${TEK_TUTAR} FLOP gönderilecek.`);
   let o = null;
   while (!o && !existsSync(DUR)) {
     try {
-      o = await uygunAniBekle(pair.address, { nabiz: nabizYaz });
+      nabizYaz();
+      o = await olc(pair.address, d, true);
+      if (!o) await uyu(KONTROL_SN * 1000);
     } catch (e) {
       log('Geçici hata: ' + e.message, true);
       if (e.message.startsWith('DUR:')) break;
       await uyu(5000);
     }
   }
-  if (!o) return bitir();
+  if (!o || existsSync(DUR)) return bitir();
   log(`Harcama gönderiliyor: ${TEK_TUTAR} FLOP (açılış ücreti ${o.ucret.toFixed(2)}, bakiye ${o.bakiye.toFixed(2)}).`);
-  const baslangic = Date.now();
-  const s = await harca(TEK_TUTAR, sifre);
+  const s = await harca(o, pair, d);
   if (s.basarili) {
     d.harcandi = true;
     durumYaz(d);
     log(`HARCAMA BAŞARILI: ${TEK_TUTAR} FLOP (settle ${s.settle}).`);
-    return dongu(sifre, pair);
+    return dongu(pair);
   }
-  d.hatalar.push(Date.now());
+  if (!s.gonderilmedi) d.hatalar.push(Date.now());
   log(`Harcama başarısız: ${s.mesaj ?? 'bilinmeyen hata'}`);
-  await kanaliTakibeAl(d, s, pair.address, baslangic);
+
   durumYaz(d);
   log('TEK DENEME BAŞARISIZ, yeni deneme yapılmayacak.');
   bitir();
@@ -544,7 +493,7 @@ async function main(komut) {
     process.stdin.setEncoding('utf8');
     for await (const parca of process.stdin) sifre += parca;
     const calistir = process.argv[3] === 'tek' ? tekDeneme : dongu;
-    return calistir(sifre, await cuzdanAc(sifre));
+    return calistir(await cuzdanAc(sifre));
   }
   if (komut === 'durum') {
     console.log(calisiyorMu() ? 'ÇALIŞIYOR' : 'ÇALIŞMIYOR');
@@ -567,13 +516,11 @@ async function main(komut) {
     return console.log('Günlük hata sayacı döngünün sıradaki turunda sıfırlanacak.');
   }
   if (komut === 'deneme') {
-    const adres = readJson(WALLET).address;
-    const o = await olc(adres);
-    const t = harcamaTutari(o) || (kurtarmaHakkiVar(durumOku()) && kurtarmaUygun(o) ? KURTARMA_TUTAR : 0);
-    console.log(`Açılış ücreti: ${o.ucret.toFixed(3)} | bakiye: ${o.bakiye.toFixed(3)} | karar: ${t ? t.toFixed(1) + ' FLOP harcanır' : 'beklenir'}`);
-    console.log('Madenci:', (await madenciAyakta()) ? 'ayakta' : 'yanıt vermiyor', '| CLI:', existsSync(CLI) ? 'var' : 'YOK');
-    const an = await uygunAniBekle(adres, { bitis: Date.now() + 60000 });
-    console.log('Tek deneme izlemesi (60 sn):', an ? `uygun an görüldü, ücret ${an.ucret.toFixed(2)}` : 'uygun an görülmedi', '(hiçbir şey gönderilmedi)');
+    const adres = process.env.FLOP_PROBE_ADDRESS || readJson(WALLET).address;
+    const o = await olc(adres, durumOku());
+    console.log(o ? ['Doğrulandı',o.config.endpoint,'ücret',o.ucret,'bakiye',o.bakiye,'tutar',o.budget].join(' ')
+      : 'Bekleniyor: uygun ücret, bakiye ve doğrulanmış teklif bir arada bulunamadı.');
+    console.log('Salt okunur kontrol tamamlandı, hiçbir şey gönderilmedi.');
     process.exit(0);
   }
   if (komut && komut !== 'tek') return console.log('Kullanım: node otomatik.mjs [tek | durum | durdur | deneme | iade <kanal> | sifirla]');

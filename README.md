@@ -30,7 +30,7 @@ cd flop-testnet-agent
 npm install
 ```
 
-The FLOP CLI is pinned to `@flop-labs/cli@0.11.1`, the version these scripts were tested with. Newer versions may change `session run` flags.
+Sessions use the pinned FLOP SDK 0.16.1. Run `node --test oturum.test.mjs` offline. Both normal and single attempts verify signed readiness and calibration, then estimate the actual offer call again immediately before submission. Fees can still change before inclusion.
 
 ## Usage
 
@@ -49,7 +49,7 @@ The FLOP CLI is pinned to `@flop-labs/cli@0.11.1`, the version these scripts wer
 
 What the loop does, every minute:
 
-1. If a previous channel is stuck, it waits for it to expire and refunds the escrow. When a session dies without printing its channel id (for example the miner never answers and the loop kills the CLI after 25 minutes), the loop scans the chain from the moment it started spending, finds the channel its wallet opened and refunds that.
+1. The SDK derives the channel ID before submission. The agent saves it locally, waits for finalized settlement or refund, and holds new spends while the outcome is unknown. A forced claim alone does not count.
 2. If nothing was spent since the last grant, it spends **once**: 0.6–1 FLOP, only when the open fee is ≤ 0.05 FLOP three readings in a row and the miner answers. With a small balance (under 4 FLOP, for example right after the 1 FLOP first claim) it makes one 0.6 FLOP "starter" spend when the fee is ≤ 0.02, at most 3 times in total.
 3. 24 hours after the last grant, it claims the next refill.
 
@@ -64,7 +64,7 @@ Environment variables (all optional):
 | `FLOP_ENDPOINT` | `https://m26.flop.outcrop.vc` | That miner's endpoint (also used as the signed-offer index). |
 | `FLOP_MODEL` | `qwen/qwen3-14b` | Model to request. |
 
-Before each spend the loop reads the live Outcrop miner list (`FLOP_MINER_LIST`, default `https://m1.flop.outcrop.vc/api/miners`) and picks a ready miner whose offer fits the 1 FLOP cap and that has free slots, because capacity changes minute by minute (a full miner rejects the channel with `MinerCapacityFullyReserved` and the open fee is lost). Offers are read from the fleet's signed-offer index (`indexerUrl` in that list, or `FLOP_INDEXER_URL`), not from the miner endpoint. Setting `FLOP_MINER` turns selection off. Please spread the load: pick a miner from <https://m1.flop.outcrop.vc/api/miners> or the online-miner view on <https://testnet.flopscan.io>. Spend limits are constants at the top of `otomatik.mjs` (`MIN_HARCAMA`, `MAX_HARCAMA`, `ELDE_TUT`, `MAX_ACILIS_UCRETI`).
+Before each spend the loop reads the live Outcrop miner list (`FLOP_MINER_LIST`, default `https://m1.flop.outcrop.vc/api/miners`) and picks a ready miner whose offer fits the current spend amount and that has free slots, because capacity changes minute by minute (a full miner rejects the channel with `MinerCapacityFullyReserved` and the open fee is lost). Offers are read from the fleet's signed-offer index (`indexerUrl` in that list, or `FLOP_INDEXER_URL`), not from the miner endpoint. Setting `FLOP_MINER` turns selection off. Please spread the load: pick a miner from <https://m1.flop.outcrop.vc/api/miners> or the online-miner view on <https://testnet.flopscan.io>. Spend limits are constants at the top of `otomatik.mjs` (`MIN_HARCAMA`, `MAX_HARCAMA`, `ELDE_TUT`, `MAX_ACILIS_UCRETI`).
 
 ## What is verified
 
