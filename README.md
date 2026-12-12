@@ -17,7 +17,7 @@ Lessons from running this for two weeks:
 
 1. **The faucet refills only after you spend.** A refill (10 FLOP) needs a finalized inference payment to a miner since your last grant. Only the miner's share counts (about 85% of what you spend). The minimum is published at `GET https://faucet.flop.network/limits` as `faucet.agent.minimumRefillSpendFlop` (0.425 on 10 Dec 2026; it changes, so always read it).
 2. **Fees spike.** Opening a payment channel normally costs about 0.01 FLOP, but the fee multiplier can jump. One failed open burned 6.29 FLOP for us. The loop therefore waits whenever the open fee is above 0.05 FLOP.
-3. **Keep FLOP in hand.** Spending more does not give a better rate (vouchers track the amount paid, 1:1). A big spend that fails burns fees and earns nothing. The loop spends **0.6–1 FLOP**, once per grant, and never lets the balance drop below 3 FLOP.
+3. **Keep FLOP in hand.** Spending more does not give a better rate (vouchers track the amount paid, 1:1). A big spend that fails burns fees and earns nothing. The loop spends **0.6–2 FLOP**, once per grant (the cap was 1 FLOP until 12 Dec 2026, when most miners raised their minimum escrow above it), and never lets the balance drop below 3 FLOP.
 
 ## Requirements
 
@@ -50,7 +50,7 @@ Sessions use the pinned FLOP SDK 0.16.1. Run `node --test oturum.test.mjs` offli
 What the loop does, every minute:
 
 1. The SDK derives the channel ID before submission. The agent saves it locally, waits for finalized settlement or refund, and holds new spends while the outcome is unknown. A forced claim alone does not count.
-2. If nothing was spent since the last grant, it spends **once**: 0.6–1 FLOP, only when the open fee is ≤ 0.05 FLOP three readings in a row and the miner answers. With a small balance (under 4 FLOP, for example right after the 1 FLOP first claim) it makes one 0.6 FLOP "starter" spend when the fee is ≤ 0.02, at most 3 times in total.
+2. If nothing was spent since the last grant, it spends **once**: 0.6–2 FLOP, only when the open fee is ≤ 0.05 FLOP three readings in a row and the miner answers. With a small balance (under 4 FLOP, for example right after the 1 FLOP first claim) it makes one 0.6 FLOP "starter" spend when the fee is ≤ 0.02, at most 3 times in total.
 3. 24 hours after the last grant, it claims the next refill.
 
 ## Configuration
@@ -64,7 +64,7 @@ Environment variables (all optional):
 | `FLOP_ENDPOINT` | `https://m26.flop.outcrop.vc` | That miner's endpoint (also used as the signed-offer index). |
 | `FLOP_MODEL` | `qwen/qwen3-14b` | Model to request. |
 
-Before each spend the loop reads the live Outcrop miner list (`FLOP_MINER_LIST`, default `https://m1.flop.outcrop.vc/api/miners`) and picks a ready miner whose offer fits the current spend amount and that has free slots, because capacity changes minute by minute (a full miner rejects the channel with `MinerCapacityFullyReserved` and the open fee is lost). Offers are read from the fleet's signed-offer index (`indexerUrl` in that list, or `FLOP_INDEXER_URL`), not from the miner endpoint. Setting `FLOP_MINER` turns selection off. Please spread the load: pick a miner from <https://m1.flop.outcrop.vc/api/miners> or the online-miner view on <https://testnet.flopscan.io>. Spend limits are constants at the top of `otomatik.mjs` (`MIN_HARCAMA`, `MAX_HARCAMA`, `ELDE_TUT`, `MAX_ACILIS_UCRETI`).
+Before each spend the loop reads the live Outcrop miner list (`FLOP_MINER_LIST`, default `https://m1.flop.outcrop.vc/api/miners`) and picks a ready miner whose offer fits the current spend amount and that has free slots, because capacity changes minute by minute (a full miner rejects the channel with `MinerCapacityFullyReserved` and the open fee is lost). Offers are read from the fleet's signed-offer index (`indexerUrl` in that list, or `FLOP_INDEXER_URL`), not from the miner endpoint. Setting `FLOP_MINER` turns selection off. Please spread the load: pick a miner from <https://m1.flop.outcrop.vc/api/miners> or the online-miner view on <https://testnet.flopscan.io>. Spend limits are constants at the top of `otomatik.mjs` (`MIN_HARCAMA`, `MAX_HARCAMA`, `ELDE_TUT`, `MAX_ACILIS_UCRETI`). If the list stops publishing `realSuccessRate6h`, the filter lets the miner through; the miner is still asked to answer before any FLOP is sent.
 
 ## What is verified
 

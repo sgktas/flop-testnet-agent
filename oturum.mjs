@@ -9,10 +9,10 @@ export function candidates(fleet, budget, index) {
   const indexerUrl = index || fleet.indexerUrl;
   if (!index && !fleetUrl.test(indexerUrl)) return [];
   return fleet.miners.filter(m => m.ready && m.offerAvailable && !m.gasPaused && m.status === 'ready'
-    && Number(m.offerMinEscrowFlop) <= budget && m.free_slots >= 2 && m.realSuccessRate6h >= 50
+    && Number(m.offerMinEscrowFlop) <= budget && m.free_slots >= 2 && (m.realSuccessRate6h ?? 100) >= 50
     && /^5[1-9A-HJ-NP-Za-km-z]{46,47}$/.test(m.miner) && fleetUrl.test(m.endpoint)
     && /^[A-Za-z0-9][\w./-]{0,63}$/.test(m.model))
-    .sort((a,b) => b.realSuccessRate6h - a.realSuccessRate6h || b.free_slots - a.free_slots)
+    .sort((a,b) => (b.realSuccessRate6h ?? 0) - (a.realSuccessRate6h ?? 0) || b.free_slots - a.free_slots)
     .map(({miner,endpoint,model}) => ({miner,endpoint,model,indexerUrl}));
 }
 

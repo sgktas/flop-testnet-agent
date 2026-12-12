@@ -26,7 +26,7 @@ const MAX_ACILIS_UCRETI = 0.05; // FLOP; kanal açma ücreti bunun üstündeyse 
 const UCRET_KATI = 2.5;        // açılış + kapanış + dalgalanma payı (ücretin katı)
 const SABIT_PAY = 0.3;         // FLOP
 const MIN_HARCAMA = 0.6;       // FLOP; faucet yenilemesi madenci payı ≥0.425 istiyor (0.6 × %85 = 0.51)
-const MAX_HARCAMA = 1.0;       // FLOP; KURAL: harcama küçük ve sabit, bakiyeyle büyümez
+const MAX_HARCAMA = 2.0;       // FLOP; KURAL: harcama küçük ve sabit, bakiyeyle büyümez
 const ELDE_TUT = 3.0;          // FLOP; harcamadan sonra bakiye bunun altına düşecekse harcama yapılmaz
 const GUNLUK_HATA_SINIRI = 2;  // 24 saatte bu kadar başarısız harcamadan sonra beklenir
 const KONTROL_SN = 60;
