@@ -26,7 +26,10 @@ const MAX_ACILIS_UCRETI = 0.6;  // FLOP; kanal açma ücreti bunun üstündeyse 
 const UCRET_KATI = 2.5;        // açılış + kapanış + dalgalanma payı (ücretin katı)
 const SABIT_PAY = 0.3;         // FLOP
 const MIN_HARCAMA = 0.6;       // FLOP; faucet yenilemesi madenci payı ≥0.425 istiyor (0.6 × %85 = 0.51)
-const MAX_HARCAMA = 2.0;       // FLOP; KURAL: harcama küçük ve sabit, bakiyeyle büyümez
+const MAX_HARCAMA = 2.0;       // FLOP; bakiye küçükken tavan (taban değer)
+const HARCAMA_ORANI = 0.4;     // 13 Ara 2026: tavan bakiyeyle büyür, bakiyenin en fazla %40'ı (voucher = kesinleşen harcama)
+const TAVAN_UST = 10.0;        // FLOP; günlük faucet kadar; tek harcama bunu geçmez
+const harcamaTavani = bakiye => Math.max(MAX_HARCAMA, Math.min(TAVAN_UST, Math.floor(bakiye * HARCAMA_ORANI * 10) / 10));
 const ELDE_TUT = 3.0;          // FLOP; harcamadan sonra bakiye bunun altına düşecekse harcama yapılmaz
 const GUNLUK_HATA_SINIRI = 2;  // 24 saatte bu kadar başarısız harcamadan sonra beklenir
 const KONTROL_SN = 60;
@@ -119,7 +122,7 @@ async function ucretVeBakiye(api, tx, adres) {
 
 function harcamaTutari({ ucret, bakiye }) {
   if (ucret > MAX_ACILIS_UCRETI) return 0;
-  const tutar = Math.min(Math.floor((bakiye - UCRET_KATI * ucret - SABIT_PAY) * 10) / 10, MAX_HARCAMA);
+  const tutar = Math.min(Math.floor((bakiye - UCRET_KATI * ucret - SABIT_PAY) * 10) / 10, harcamaTavani(bakiye));
   // Elde tutma kuralı: harcamadan sonra en az ELDE_TUT FLOP kalmalı; gerekirse tutar küçülür.
   const sinir = Math.floor((bakiye - UCRET_KATI * ucret - ELDE_TUT) * 10) / 10;
   const son = Math.min(tutar, sinir);
@@ -177,6 +180,8 @@ async function takiliKanaliCoz(d, pair) {
         const e = terminal.event;
         d.harcandi = e.method === 'Settled' && BigInt(e.data[1].toString()) > 0n;
         log('Kesinleşen kanal sonucu: ' + e.method + ' ' + kanal);
+        // "Harcama başarısız" diye sayılan kanal sonradan kesinleştiyse o hata geri alınır.
+        if (d.harcandi && d.hatalar.length) d.hatalar.pop();
       }
       d.takiliKanal = null;
       delete d.acilisBloku;
@@ -217,7 +222,7 @@ function kosullar(budget, kurtarma, tek) {
     budget, modules,
     feeLimit: kurtarma ? KURTARMA_UCRET_SINIRI : tek ? TEK_UCRET_SINIRI : MAX_ACILIS_UCRETI,
     allowed: o => kurtarma ? kurtarmaUygun(o) :
-      o.bakiye >= budget + ELDE_TUT + UCRET_KATI * o.ucret && budget <= MAX_HARCAMA,
+      o.bakiye >= budget + ELDE_TUT + UCRET_KATI * o.ucret && budget <= harcamaTavani(o.bakiye),
   };
 }
 
