@@ -22,7 +22,7 @@ const MINER = process.env.FLOP_MINER || '5CXs5ahxjhRuYHFi2XLgG7oic9woYFMVNPTzEdc
 const ENDPOINT = process.env.FLOP_ENDPOINT || 'https://m26.flop.outcrop.vc';
 const INDEXER = process.env.FLOP_INDEXER_URL || null; // imzalı teklif dizini; boşsa madenci adresi kullanılır
 const MODEL = process.env.FLOP_MODEL || 'qwen/qwen3-14b';
-const MAX_ACILIS_UCRETI = 0.05; // FLOP; kanal açma ücreti bunun üstündeyse beklenir (normali ≈0.01)
+const MAX_ACILIS_UCRETI = 0.6;  // FLOP; kanal açma ücreti bunun üstündeyse beklenir (normali ≈0.01; 12 Ara 2026 ücret 0.53 olunca 0.05ten yükseltildi)
 const UCRET_KATI = 2.5;        // açılış + kapanış + dalgalanma payı (ücretin katı)
 const SABIT_PAY = 0.3;         // FLOP
 const MIN_HARCAMA = 0.6;       // FLOP; faucet yenilemesi madenci payı ≥0.425 istiyor (0.6 × %85 = 0.51)

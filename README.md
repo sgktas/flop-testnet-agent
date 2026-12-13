@@ -16,7 +16,7 @@ Code comments and console messages are in Turkish (the author's language); this 
 Lessons from running this for two weeks:
 
 1. **The faucet refills only after you spend.** A refill (10 FLOP) needs a finalized inference payment to a miner since your last grant. Only the miner's share counts (about 85% of what you spend). The minimum is published at `GET https://faucet.flop.network/limits` as `faucet.agent.minimumRefillSpendFlop` (0.425 on 10 Dec 2026; it changes, so always read it).
-2. **Fees spike.** Opening a payment channel normally costs about 0.01 FLOP, but the fee multiplier can jump. One failed open burned 6.29 FLOP for us. The loop therefore waits whenever the open fee is above 0.05 FLOP.
+2. **Fees spike.** Opening a payment channel normally costs about 0.01 FLOP, but the fee multiplier can jump. One failed open burned 6.29 FLOP for us. The loop therefore waits whenever the open fee is above 0.6 FLOP. Until 12 Dec 2026 this limit was 0.05 FLOP, but fees then stayed near 0.5 FLOP for hours and the loop could not spend at all; the daily limit of 2 failed spends caps the extra risk.
 3. **Keep FLOP in hand.** Spending more does not give a better rate (vouchers track the amount paid, 1:1). A big spend that fails burns fees and earns nothing. The loop spends **0.6–2 FLOP**, once per grant (the cap was 1 FLOP until 12 Dec 2026, when most miners raised their minimum escrow above it), and never lets the balance drop below 3 FLOP.
 
 ## Requirements
@@ -50,7 +50,7 @@ Sessions use the pinned FLOP SDK 0.16.1. Run `node --test oturum.test.mjs` offli
 What the loop does, every minute:
 
 1. The SDK derives the channel ID before submission. The agent saves it locally, waits for finalized settlement or refund, and holds new spends while the outcome is unknown. A forced claim alone does not count.
-2. If nothing was spent since the last grant, it spends **once**: 0.6–2 FLOP, only when the open fee is ≤ 0.05 FLOP three readings in a row and the miner answers. With a small balance (under 4 FLOP, for example right after the 1 FLOP first claim) it makes one 0.6 FLOP "starter" spend when the fee is ≤ 0.02, at most 3 times in total.
+2. If nothing was spent since the last grant, it spends **once**: 0.6–2 FLOP, only when the open fee is ≤ 0.6 FLOP three readings in a row and the miner answers. With a small balance (under 4 FLOP, for example right after the 1 FLOP first claim) it makes one 0.6 FLOP "starter" spend when the fee is ≤ 0.02, at most 3 times in total.
 3. 24 hours after the last grant, it claims the next refill.
 
 ## Configuration
