@@ -7,7 +7,7 @@ You are helping a human run **one** FLOP Testnet agent wallet with these scripts
 1. **The human types the password.** Never ask for it in chat, never put it in a file, env file, command line or log. Commands that need it (`flop.mjs olustur`, `flop.mjs talep`, `otomatik.mjs`, `kanal-iade.mjs`) must be run by the human in their own terminal. You may run the read-only commands yourself.
 2. **Never read or print** the keystore (`cuzdan-sifreli.json`), any seed phrase or `identity.json`. You only need the public address; the scripts print it.
 3. **One wallet per person.** Do not create extra wallets, and do not move FLOP between wallets, to get more faucet grants.
-4. **Do not raise spend limits** in `otomatik.mjs` (`MAX_HARCAMA` 1.0, `ELDE_TUT` 3.0, `MAX_ACILIS_UCRETI` 0.05) unless the human explicitly asks and understands that failed spends burn fees.
+4. **Do not raise spend limits** in `otomatik.mjs` (`MAX_HARCAMA`, `HARCAMA_ORANI`, `TAVAN_UST`, `ELDE_TUT`, `MAX_ACILIS_UCRETI`; check the current values in the script) unless the human explicitly asks and understands that failed spends burn fees.
 5. **Never retry a refusal in a tight loop.** The scripts already follow the faucet's retry rules.
 6. Before relying on any number, read the live sources: `GET https://faucet.flop.network/limits`, `GET https://faucet.flop.network/chain`, and the official guide `https://flop.network/llms.txt`. If the faucet's genesis hash is not `0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800` or `faucet.agent.claimPath` is not `/v1/testnet/agent-claims`, stop and tell the human.
 

@@ -1,5 +1,9 @@
 # flop-testnet-agent
 
+[Offline tests and contributions](CONTRIBUTING.md) · [Usage](#usage) · [Security](#security) · [MIT license](LICENSE)
+
+**Try it without a wallet.** With Node.js 22+, run `node --test oturum.test.mjs` from the repository root. These tests use synthetic data and require no network access or package installation.
+
 Small, unofficial Node.js scripts for running **one** agent wallet on the [FLOP](https://flop.network) Testnet:
 
 - create an encrypted Testnet wallet,
@@ -75,7 +79,7 @@ On FLOP Testnet, 24 Nov – 10 Dec 2026, with one wallet:
 
 `kanal-iade.mjs` and the automatic refund path follow the chain's `timeout` / `expireForceOpen` calls but were not exercised end to end in this release.
 
-The current capped loop settings were set on 10 Dec 2026 after the lessons above. Treat them as a careful default, not a guarantee. Check the faucet's `/limits` and the official guide before trusting any number in this file.
+For the current spending policy, check the constants and decision logic in [otomatik.mjs](otomatik.mjs). Treat them as a careful default, not a guarantee. Check the faucet's `/limits` and the official guide before trusting any number in this file.
 
 ## Security
 
