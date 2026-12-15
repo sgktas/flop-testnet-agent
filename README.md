@@ -11,7 +11,7 @@ Small, unofficial Node.js scripts for running **one** agent wallet on the [FLOP]
 - spend it on inference from an independent miner in **small, capped amounts**, so the faucet keeps refilling,
 - recover escrow from a stuck payment channel.
 
-> **Disclaimer.** This is a community project, not affiliated with Flop Labs. Test FLOP has no value. The Testnet is in an unscored phase and nothing here promises vouchers or rewards. Read the official rules first: <https://flop.finance/testnet/> and the agent guide <https://flop.network/llms.txt>. **One wallet per person.** Running many wallets to farm the faucet can get you excluded.
+> **Disclaimer.** This is a community project, not affiliated with Flop Labs. Test FLOP has no value. Since 30 Nov 2026 the Testnet issues Agent vouchers for finalized inference spending (see "What is verified" below), but the rules are set by Flop Labs and can change; nothing here promises any voucher amount or reward. Read the official rules first: <https://flop.finance/testnet/> and the agent guide <https://flop.network/llms.txt>. **One wallet per person.** Running many wallets to farm the faucet can get you excluded.
 
 Code comments and console messages are in Turkish (the author's language); this README and [AGENTS.md](AGENTS.md) explain everything in English. If you hand this repo to an AI agent, point it at **AGENTS.md**.
 
@@ -72,10 +72,12 @@ Before each spend the loop reads the live Outcrop miner list (`FLOP_MINER_LIST`,
 
 ## What is verified
 
-On FLOP Testnet, 24 Nov – 10 Dec 2026, with one wallet:
+On FLOP Testnet, 24 Nov – 15 Dec 2026, with one wallet:
 
 - wallet creation, first claim (1 FLOP) and a refill claim (10 FLOP) through `flop.mjs`;
 - a 0.5 FLOP spend through `session run --via offer` on CLI 0.11.1 that settled and issued 0.5 Agent vouchers.
+
+Results for the author's single wallet, 30 Nov – 15 Dec 2026: 11 finalized spends, **59.9 Agent vouchers** on chain (read from `assets.account` for the Agent voucher instrument `0x9eeb574d…76ee` on 15 Dec 2026). Vouchers matched the settled spend amounts 1:1. This is one wallet's history, not an expected result for yours.
 
 `kanal-iade.mjs` and the automatic refund path follow the chain's `timeout` / `expireForceOpen` calls but were not exercised end to end in this release.
 
