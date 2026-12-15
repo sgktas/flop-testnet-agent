@@ -34,7 +34,8 @@ You are helping a human run **one** FLOP Testnet agent wallet with these scripts
 | `Faucet önce harcama istiyor` | Faucet wants a qualifying spend first (`agent_spend_missing`). |
 | `Faucet meşgul/beklemede` | Faucet busy; will retry. |
 | `FAUCET: 10 FLOP geldi` | Refill received. |
-| `KURTARMA DENEMESİ n/3` | Starter spend with a small balance (max 3 in total). |
+| `KURTARMA DENEMESİ n/3` | Starter spend with a small balance (max 3 in total, new wallets only). |
+| `Rutine geçildi` | First normal spend settled; starter spends are now permanently off for this wallet. |
 
 Faucet refusal codes and what to do are documented in the official guide (`faucet_busy`, `daily_cap`, `agent_daily_cap`, `transfer_failed`, `agent_spend_missing`).
 

@@ -38,6 +38,8 @@ const TEK_UCRET_SINIRI = 0.05; // FLOP
 const TEK_TUTAR = 0.6;         // FLOP
 // Başlangıç/kurtarma: bakiye ELDE_TUT altındaysa (ör. ilk talepten gelen 1 FLOP), musluğu açacak
 // TEK küçük harcama, yalnız ücret çok düşükken ve sınırlı sayıda denenir.
+// Yalnız yeni başlayan cüzdan içindir: ilk normal harcama kesinleşince durum dosyasına
+// rutin=true yazılır ve kurtarma kalıcı olarak devreden çıkar (bakiye sonra düşse de denenmez).
 const KURTARMA_TUTAR = 0.6;      // FLOP
 const KURTARMA_UST_BAKIYE = ELDE_TUT + 1; // FLOP; yalnız bakiye bunun altındayken (normal harcamanın yapamadığı aralık)
 const KURTARMA_PAYI = 1.3;       // açılış ücretinin katı (gönderim sırasında artış payı)
@@ -45,7 +47,6 @@ const KURTARMA_UCRET_SINIRI = 0.02; // FLOP; açılış ücreti bunun üstündey
 const KURTARMA_SINIRI = 3;          // toplam deneme hakkı (otomatik-durum.json'daki kurtarmaSayisi)
 const KURTARMA_ARA_DK = 30;         // iki deneme arasında en az bu kadar dakika
 const ASGARI_BAKIYE = 0.01;      // FLOP; zincirin hesapta kalmasını istediği tutar
-const IADE_UCRET_SINIRI = 0.5;   // FLOP; takılı kanal iadesinin ücreti bunun üstündeyse beklenir
 
 const GENESIS = '0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800';
 const RPC = 'wss://testnet.flop.network';
@@ -123,10 +124,10 @@ async function ucretVeBakiye(api, tx, adres) {
 function harcamaTutari({ ucret, bakiye }) {
   if (ucret > MAX_ACILIS_UCRETI) return 0;
   const tutar = Math.min(Math.floor((bakiye - UCRET_KATI * ucret - SABIT_PAY) * 10) / 10, harcamaTavani(bakiye));
-  // Elde tutma kuralı: harcamadan sonra en az ELDE_TUT FLOP kalmalı; gerekirse tutar küçülür.
-  const sinir = Math.floor((bakiye - UCRET_KATI * ucret - ELDE_TUT) * 10) / 10;
-  const son = Math.min(tutar, sinir);
-  return son >= MIN_HARCAMA ? son : 0;
+  // Elde tutma kuralı: harcamadan sonra en az ELDE_TUT FLOP kalmalı; kalmayacaksa harcama yapılmaz
+  // (tutar küçültülerek zorlanmaz).
+  if (bakiye - tutar - UCRET_KATI * ucret < ELDE_TUT) return 0;
+  return tutar >= MIN_HARCAMA ? tutar : 0;
 }
 
 function kurtarmaUygun({ ucret, bakiye }) {
@@ -134,7 +135,7 @@ function kurtarmaUygun({ ucret, bakiye }) {
 }
 
 function kurtarmaHakkiVar(d) {
-  return (d.kurtarmaSayisi ?? 0) < KURTARMA_SINIRI && Date.now() - (d.kurtarmaSon ?? 0) >= KURTARMA_ARA_DK * 60 * 1000;
+  return !d.rutin && (d.kurtarmaSayisi ?? 0) < KURTARMA_SINIRI && Date.now() - (d.kurtarmaSon ?? 0) >= KURTARMA_ARA_DK * 60 * 1000;
 }
 
 // Emaneti kilitli kalabilecek iki durum vardır; her birinin iade komutu ve son süresi farklıdır:
@@ -196,7 +197,7 @@ async function takiliKanaliCoz(d, pair) {
     const { ucret, bakiye } = await ucretVeBakiye(api, tx, pair.address);
     // Ücret ödendikten sonra hesapta zincirin asgari bakiyesi kalmalı.
     const asgari = Number(api.consts.balances.existentialDeposit.toBigInt()) / 1e18;
-    if (ucret > IADE_UCRET_SINIRI || ucret > bakiye - asgari) {
+    if (ucret > MAX_ACILIS_UCRETI || ucret > bakiye - asgari) {
       log(`İade bekliyor: iade ücreti ${ucret.toFixed(3)}, bakiye ${bakiye.toFixed(3)}.`, true);
       return;
     }
@@ -376,6 +377,10 @@ async function dongu(pair) {
           if (s.basarili) {
             d.harcandi = true;
             log(`HARCAMA BAŞARILI: ${tutar.toFixed(1)} FLOP (settle ${s.settle}).`);
+            if (!kurtarma && !d.rutin) {
+              d.rutin = true;
+              log('Rutine geçildi: kurtarma harcaması kalıcı olarak devreden çıktı.');
+            }
           } else if (s.gonderilmedi) {
             // Hiçbir şey gönderilmedi: hak geri verilir, 5 dakika sonra yeniden denenir.
             if (kurtarma) {

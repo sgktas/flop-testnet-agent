@@ -54,7 +54,7 @@ Sessions use the pinned FLOP SDK 0.16.1. Run `node --test oturum.test.mjs` offli
 What the loop does, every minute:
 
 1. The SDK derives the channel ID before submission. The agent saves it locally, waits for finalized settlement or refund, and holds new spends while the outcome is unknown. A forced claim alone does not count.
-2. If nothing was spent since the last grant, it spends **once**: 0.6 FLOP up to 40% of the balance (2–10 FLOP cap), only when the open fee is ≤ 0.6 FLOP three readings in a row and the miner answers. With a small balance (under 4 FLOP, for example right after the 1 FLOP first claim) it makes one 0.6 FLOP "starter" spend when the fee is ≤ 0.02, at most 3 times in total.
+2. If nothing was spent since the last grant, it spends **once**: 0.6 FLOP up to 40% of the balance (2–10 FLOP cap), only when the open fee is ≤ 0.6 FLOP three readings in a row and the miner answers. With a small balance (under 4 FLOP, for example right after the 1 FLOP first claim) it makes one 0.6 FLOP "starter" spend when the fee is ≤ 0.02, at most 3 times in total. The starter spend is only for a new wallet: once the first normal spend settles, the loop writes `rutin: true` to `otomatik-durum.json` and never makes a starter spend again, even if the balance later drops. A normal spend that would leave less than 3 FLOP is skipped, not shrunk. A stuck-channel refund waits while its fee is above 0.6 FLOP (the open-fee limit).
 3. 24 hours after the last grant, it claims the next refill.
 
 ## Configuration
